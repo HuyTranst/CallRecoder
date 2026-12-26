@@ -94,6 +94,7 @@ struct CallRecorderProApp: App {
                 if security.shouldLockApp(settings: dataStore.settings) {
                     security.isLocked = true
                 }
+                CallMonitorService.shared.syncWithSettings(dataStore.settings)
             }
             .onChange(of: scenePhase) { newPhase in
                 switch newPhase {

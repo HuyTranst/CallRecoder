@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct RecorderView: View {
     @EnvironmentObject var dataStore: DataStore
     @ObservedObject var recorder = AudioRecorderService.shared
+    @ObservedObject var callMonitor = CallMonitorService.shared
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedSource: CallSource = .microphone
@@ -30,6 +31,7 @@ struct RecorderView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     statusBannerCard
+                    backgroundCallMonitorCard
                     liveRecorderCard
                     sourceAndMethodCard
                     metadataFormCard
@@ -79,6 +81,64 @@ struct RecorderView: View {
             }
         }
         .navigationViewStyle(.stack)
+    }
+
+    // MARK: - Chế độ chạy ngầm & Tự động ghi âm khi có cuộc gọi
+
+    private var backgroundCallMonitorCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Chạy ngầm & Tự động ghi âm", systemImage: "phone.arrow.down.left.fill")
+                    .font(.headline)
+                    .foregroundColor(AppTheme.primaryBlue)
+                Spacer()
+                Text(callMonitor.state.title)
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        (dataStore.settings.enableBackgroundCallMonitor ? AppTheme.accentTeal : Color.secondary)
+                            .opacity(0.15)
+                    )
+                    .foregroundColor(dataStore.settings.enableBackgroundCallMonitor ? AppTheme.accentTeal : .secondary)
+                    .clipShape(Capsule())
+            }
+
+            Toggle("Chạy ngầm chờ cuộc gọi (CallKit + Audio nền)", isOn: Binding(
+                get: { dataStore.settings.enableBackgroundCallMonitor },
+                set: { newVal in
+                    dataStore.settings.enableBackgroundCallMonitor = newVal
+                    dataStore.saveSettings()
+                    callMonitor.syncWithSettings(dataStore.settings)
+                }
+            ))
+            .font(.subheadline)
+            .tint(AppTheme.accentTeal)
+
+            if dataStore.settings.enableBackgroundCallMonitor {
+                Toggle("Tự động kích hoạt ghi âm khi cuộc gọi kết nối", isOn: Binding(
+                    get: { dataStore.settings.autoRecordOnCall },
+                    set: { newVal in
+                        dataStore.settings.autoRecordOnCall = newVal
+                        dataStore.saveSettings()
+                        callMonitor.syncWithSettings(dataStore.settings)
+                    }
+                ))
+                .font(.caption)
+                .tint(AppTheme.primaryBlue)
+            }
+
+            if !callMonitor.lastEventMessage.isEmpty {
+                Text(callMonitor.lastEventMessage)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            Text("Lưu ý iOS: Ứng dụng dùng CallKit + Audio Session chạy ngầm để phát hiện cuộc gọi và tự động kích hoạt ghi âm Micro/Loa ngoài. Khi cuộc gọi SIM/VoIP chiếm quyền phần cứng âm thanh, iOS có thể tạm ngắt luồng Micro và thông báo cho bạn.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+        }
+        .flatCard(cornerRadius: 16, padding: 14)
     }
 
     // MARK: - Trạng thái ghi âm rõ ràng

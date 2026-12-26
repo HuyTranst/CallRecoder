@@ -132,4 +132,13 @@ final class CallRecorderProTests: XCTestCase {
         XCTAssertTrue(result.topics.contains("Đơn hàng & Camera"))
         XCTAssertTrue(result.generatedNote.contains("Chủ đề:"))
     }
+
+    func testBackgroundCallMonitorSettingsDefaults() {
+        var settings = AppSettings()
+        XCTAssertFalse(settings.enableBackgroundCallMonitor)
+        XCTAssertTrue(settings.autoRecordOnCall)
+        XCTAssertTrue(settings.notifyOnCallDetected)
+        settings.enableBackgroundCallMonitor = true
+        XCTAssertTrue(settings.enableBackgroundCallMonitor)
+    }
 }

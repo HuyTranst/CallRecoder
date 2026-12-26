@@ -50,7 +50,8 @@ final class AudioRecorderService: NSObject, ObservableObject {
         facebookName: String,
         notes: String,
         tags: [String],
-        dataStore: DataStore
+        dataStore: DataStore,
+        bypassConsentPromptForAutomation: Bool = false
     ) async {
         // Kiểm tra nguồn âm thanh hợp lệ
         if captureMethod == .internalAttempt && !source.supportsInternalSystemCapture {
@@ -77,6 +78,7 @@ final class AudioRecorderService: NSObject, ObservableObject {
             var options: AVAudioSession.CategoryOptions = [.allowBluetooth, .allowBluetoothA2DP]
             if captureMethod == .speakerphoneMic {
                 options.insert(.defaultToSpeaker)
+                options.insert(.mixWithOthers)
             }
             try session.setCategory(.playAndRecord, mode: .default, options: options)
             try session.setActive(true)

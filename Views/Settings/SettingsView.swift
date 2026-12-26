@@ -42,6 +42,18 @@ struct SettingsView: View {
                     }
                 }
 
+                // 1b. Chạy ngầm & Tự động ghi âm cuộc gọi
+                Section("Chạy ngầm & Tự động ghi âm cuộc gọi") {
+                    Toggle("Chạy ngầm chờ cuộc gọi (CallKit)", isOn: $dataStore.settings.enableBackgroundCallMonitor)
+                    Toggle("Tự động ghi âm khi cuộc gọi kết nối", isOn: $dataStore.settings.autoRecordOnCall)
+                        .disabled(!dataStore.settings.enableBackgroundCallMonitor)
+                    Toggle("Thông báo khi phát hiện cuộc gọi", isOn: $dataStore.settings.notifyOnCallDetected)
+                        .disabled(!dataStore.settings.enableBackgroundCallMonitor)
+                    Text("Giữ phiên âm thanh nền hợp lệ để phát hiện cuộc gọi đến qua CallKit và tự động kích hoạt ghi âm Micro/Loa ngoài (hoặc thông báo nếu iOS tạm khóa Micro trong lúc gọi).")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
                 // 2. Giao diện & Ngôn ngữ
                 Section("Giao diện & Ngôn ngữ") {
                     Picker("Chế độ giao diện", selection: $dataStore.settings.appearanceMode) {
@@ -154,8 +166,9 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Cài đặt")
-            .onChange(of: dataStore.settings) { _ in
+            .onChange(of: dataStore.settings) { newSettings in
                 dataStore.saveSettings()
+                CallMonitorService.shared.syncWithSettings(newSettings)
             }
             .sheet(isPresented: $showShareSheet) {
                 ShareSheet(items: shareItems)

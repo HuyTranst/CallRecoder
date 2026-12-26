@@ -358,4 +358,7 @@ struct AppSettings: Codable, Equatable {
     var allowCloudSpeechFallback: Bool = false
     var preferredStorageFolderName: String = "Recordings"
     var appLanguage: String = "Tiếng Việt"
+    var enableBackgroundCallMonitor: Bool = false
+    var autoRecordOnCall: Bool = true
+    var notifyOnCallDetected: Bool = true
 }
