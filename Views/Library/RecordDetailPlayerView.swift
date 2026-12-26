@@ -1,4 +1,6 @@
 import SwiftUI
+import UniformTypeIdentifiers
+import AVFoundation
 
 struct RecordDetailPlayerView: View {
     @EnvironmentObject var dataStore: DataStore
@@ -11,6 +13,7 @@ struct RecordDetailPlayerView: View {
 
     @State private var showEditSheet = false
     @State private var showTrimSheet = false
+    @State private var showAttachAudioPicker = false
     @State private var showBookmarkPrompt = false
     @State private var newBookmarkTitle = ""
     @State private var shareItems: [Any] = []
@@ -35,6 +38,9 @@ struct RecordDetailPlayerView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     headerCard
+                    if record.audioFileName.isEmpty || record.fileSizeBytes == 0 {
+                        attachAudioPromptCard
+                    }
                     playerCard
                     bookmarksCard
                     aiTranscriptCard
@@ -96,6 +102,44 @@ struct RecordDetailPlayerView: View {
             .sheet(isPresented: $showShareSheet) {
                 ShareSheet(items: shareItems)
             }
+            .sheet(isPresented: $showAttachAudioPicker) {
+                DocumentPickerView(contentTypes: [.audio, .mpeg4Audio, .mp3, .wav]) { url in
+                    Task {
+                        do {
+                            let ext = url.pathExtension.isEmpty ? "m4a" : url.pathExtension.lowercased()
+                            let fileName = dataStore.uniqueAudioFileName(
+                                date: record.startTime,
+                                contactName: record.contactName,
+                                source: record.callSource,
+                                fileExtension: ext
+                            )
+                            let destURL = dataStore.recordingsDirectory.appendingPathComponent(fileName)
+                            if FileManager.default.fileExists(atPath: destURL.path) {
+                                try FileManager.default.removeItem(at: destURL)
+                            }
+                            try FileManager.default.copyItem(at: url, to: destURL)
+                            let asset = AVURLAsset(url: destURL)
+                            let cmDur = try await asset.load(.duration)
+                            let secs = CMTimeGetSeconds(cmDur).isFinite ? max(0, CMTimeGetSeconds(cmDur)) : record.duration
+                            if dataStore.settings.encryptSensitiveFiles {
+                                try? SecurityService.shared.encryptFile(at: destURL)
+                                record.isEncrypted = true
+                            }
+                            let attrs = try? FileManager.default.attributesOfItem(atPath: destURL.path)
+                            record.audioFileName = fileName
+                            record.audioFormat = ext
+                            record.fileSizeBytes = (attrs?[.size] as? Int64) ?? 0
+                            record.duration = secs
+                            record.tags.removeAll { $0 == "iOS chặn Mic" }
+                            dataStore.updateRecord(record)
+                            alertMessage = "Đã gắn tệp âm thanh: \(fileName)"
+                        } catch {
+                            alertMessage = "Không thể gắn tệp: \(error.localizedDescription)"
+                        }
+                        showAlert = true
+                    }
+                }
+            }
             .alert("Đánh dấu đoạn quan trọng", isPresented: $showBookmarkPrompt) {
                 TextField("Tên đoạn đánh dấu", text: $newBookmarkTitle)
                 Button("Lưu") {
@@ -153,6 +197,31 @@ struct RecordDetailPlayerView: View {
                 Image(systemName: record.isFavorite ? "star.fill" : "star")
                     .font(.title2)
                     .foregroundColor(record.isFavorite ? .orange : .secondary)
+            }
+        }
+        .flatCard(cornerRadius: 16, padding: 14)
+    }
+
+    // MARK: - Gắn file âm thanh nếu bản ghi chưa có audio
+
+    private var attachAudioPromptCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Cuộc gọi chưa có tệp âm thanh", systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .foregroundColor(AppTheme.warningAmber)
+            Text("iOS đã chặn quyền truy cập Micro khi cuộc gọi SIM/VoIP diễn ra. Bạn có thể gắn tệp ghi âm từ Files, Voice Memos hoặc tính năng ghi âm gốc của iOS 18.1+ vào bản ghi này.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            Button {
+                showAttachAudioPicker = true
+            } label: {
+                Label("Gắn file âm thanh ngay", systemImage: "square.and.arrow.down.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(AppTheme.primaryBlue)
+                    .foregroundColor(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
         .flatCard(cornerRadius: 16, padding: 14)

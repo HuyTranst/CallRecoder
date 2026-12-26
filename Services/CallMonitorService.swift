@@ -36,6 +36,9 @@ final class CallMonitorService: NSObject, ObservableObject {
     private var isMonitoringEnabled = false
     private var autoRecordEnabled = true
     private var notifyEnabled = true
+    private var callStartDate: Date?
+    private var callDirectionLabel: String = "Cuộc gọi"
+    private var lastAutoRecordFailureReason: String = ""
 
     private override init() {
         super.init()
@@ -94,7 +97,7 @@ final class CallMonitorService: NSObject, ObservableObject {
             try session.setCategory(
                 .playAndRecord,
                 mode: .default,
-                options: [.mixWithOthers, .allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker]
+                options: [.mixWithOthers, .allowBluetooth, .defaultToSpeaker]
             )
             try session.setActive(true)
 
@@ -165,12 +168,41 @@ final class CallMonitorService: NSObject, ObservableObject {
                         )
                     }
                 } else {
-                    lastEventMessage = "Cuộc gọi đã kết thúc. Nếu iOS chặn Micro trong lúc gọi, hãy nhập bản ghi từ Files/iOS."
+                    let end = Date()
+                    let start = callStartDate ?? end
+                    let duration = max(0, end.timeIntervalSince(start))
+                    let reason = lastAutoRecordFailureReason.isEmpty
+                        ? "iOS chiếm quyền phần cứng âm thanh khi gọi SIM/VoIP."
+                        : lastAutoRecordFailureReason
+
+                    let logRecord = CallRecord(
+                        contactName: "\(callDirectionLabel) (Chưa có audio)",
+                        phoneNumber: "",
+                        zaloName: "",
+                        facebookName: "",
+                        callSource: .sim,
+                        captureMethod: .speakerphoneMic,
+                        startTime: start,
+                        endTime: end,
+                        duration: duration,
+                        notes: "Phát hiện \(callDirectionLabel.lowercased()) tự động nhưng iOS đã chặn Micro trong lúc gọi: \(reason) Hãy nhấn 'Gắn file âm thanh' để nhập bản ghi từ Files/iOS.",
+                        tags: ["Nhật ký cuộc gọi", "iOS chặn Mic"],
+                        audioFileName: "",
+                        fileSizeBytes: 0,
+                        audioFormat: "m4a",
+                        sampleRate: 44100,
+                        bitRate: 128000
+                    )
+                    DataStore.shared.addRecord(logRecord)
+
+                    lastEventMessage = "Cuộc gọi kết thúc. Đã lưu nhật ký cuộc gọi vì iOS chặn Micro: \(reason)"
                     sendLocalNotification(
-                        title: "Cuộc gọi đã kết thúc",
-                        body: "Nhấn để mở Call Recorder Pro nếu bạn muốn ghi chú hoặc nhập tệp ghi âm."
+                        title: "Đã lưu nhật ký cuộc gọi",
+                        body: "iOS chặn Micro khi đang gọi. Mở app để gắn file âm thanh từ Files/iOS nếu có."
                     )
                 }
+                callStartDate = nil
+                lastAutoRecordFailureReason = ""
                 state = .monitoringBackground
                 startSilentKeepAliveIfNeeded()
             }
@@ -180,12 +212,14 @@ final class CallMonitorService: NSObject, ObservableObject {
         // Cuộc gọi đang đổ chuông (chưa kết nối)
         if !call.hasConnected {
             activeCallUUID = call.uuid
+            callStartDate = Date()
+            callDirectionLabel = call.isOutgoing ? "Cuộc gọi đi" : "Cuộc gọi đến"
+            lastAutoRecordFailureReason = ""
             state = .incomingCallDetected
-            let direction = call.isOutgoing ? "Cuộc gọi đi" : "Cuộc gọi đến"
-            lastEventMessage = "Phát hiện \(direction.lowercased()). Sẵn sàng kích hoạt ghi âm khi kết nối."
+            lastEventMessage = "Phát hiện \(callDirectionLabel.lowercased()). Sẵn sàng kích hoạt ghi âm khi kết nối."
             if notifyEnabled {
                 sendLocalNotification(
-                    title: "\(direction) được phát hiện",
+                    title: "\(callDirectionLabel) được phát hiện",
                     body: autoRecordEnabled
                         ? "Ứng dụng sẽ tự động thử ghi âm qua Micro/Loa ngoài khi cuộc gọi kết nối."
                         : "Mở Call Recorder Pro để bắt đầu ghi âm."
@@ -197,6 +231,10 @@ final class CallMonitorService: NSObject, ObservableObject {
         // Cuộc gọi đã kết nối
         if call.hasConnected && !call.hasEnded {
             activeCallUUID = call.uuid
+            if callStartDate == nil {
+                callStartDate = Date()
+                callDirectionLabel = call.isOutgoing ? "Cuộc gọi đi" : "Cuộc gọi đến"
+            }
             if autoRecordEnabled && !AudioRecorderService.shared.status.isActive {
                 Task {
                     await triggerAutoRecordingForConnectedCall()
@@ -231,6 +269,7 @@ final class CallMonitorService: NSObject, ObservableObject {
                 )
             }
         } else if case .error(let err) = AudioRecorderService.shared.status {
+            lastAutoRecordFailureReason = err
             state = .interruptedBySystem(err)
             lastEventMessage = "iOS tạm chặn Micro trong lúc gọi SIM/VoIP (\(err))."
             if notifyEnabled {

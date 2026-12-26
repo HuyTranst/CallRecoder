@@ -75,10 +75,9 @@ final class AudioRecorderService: NSObject, ObservableObject {
 
         do {
             let session = AVAudioSession.sharedInstance()
-            var options: AVAudioSession.CategoryOptions = [.allowBluetooth, .allowBluetoothA2DP]
+            var options: AVAudioSession.CategoryOptions = [.allowBluetooth, .mixWithOthers]
             if captureMethod == .speakerphoneMic {
                 options.insert(.defaultToSpeaker)
-                options.insert(.mixWithOthers)
             }
             try session.setCategory(.playAndRecord, mode: .default, options: options)
             try session.setActive(true)
