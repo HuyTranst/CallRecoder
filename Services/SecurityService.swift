@@ -12,6 +12,7 @@ final class SecurityService: ObservableObject {
 
     private let passcodeHashKey = "CallRecorderPro.PasscodeHash.v1"
     private let encryptionKeyTag = "com.callrecorderpro.aeskey.v1"
+    private var cachedSymmetricKey: SymmetricKey?
 
     private init() {}
 
@@ -103,13 +104,40 @@ final class SecurityService: ObservableObject {
     // MARK: - Mã hóa file âm thanh nhạy cảm bằng AES-GCM (CryptoKit)
 
     func getOrCreateSymmetricKey() -> SymmetricKey {
+        if let cachedSymmetricKey {
+            return cachedSymmetricKey
+        }
         if let storedData = loadKeyFromKeychain(), storedData.count == 32 {
-            return SymmetricKey(data: storedData)
+            let key = SymmetricKey(data: storedData)
+            cachedSymmetricKey = key
+            return key
+        }
+        if let fallbackData = loadFallbackKeyData(), fallbackData.count == 32 {
+            let key = SymmetricKey(data: fallbackData)
+            cachedSymmetricKey = key
+            return key
         }
         let newKey = SymmetricKey(size: .bits256)
         let keyData = newKey.withUnsafeBytes { Data($0) }
         saveKeyToKeychain(keyData)
+        saveFallbackKeyData(keyData)
+        cachedSymmetricKey = newKey
         return newKey
+    }
+
+    private var fallbackKeyURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("CallRecorderProData", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent(".crp_key.bin")
+    }
+
+    private func saveFallbackKeyData(_ data: Data) {
+        try? data.write(to: fallbackKeyURL, options: [.atomic, .completeFileProtection])
+    }
+
+    private func loadFallbackKeyData() -> Data? {
+        try? Data(contentsOf: fallbackKeyURL)
     }
 
     func encryptData(_ data: Data) throws -> Data {
