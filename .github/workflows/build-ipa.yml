@@ -1,0 +1,82 @@
+name: Build CallRecorderPro IPA (TrollStore)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Tạo GitHub Release kèm CallRecorderPro.ipa'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned xcarchive (iOS Device)
+        run: |
+          xcodebuild \
+            -project CallRecorderPro.xcodeproj \
+            -scheme CallRecorderPro \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath build/CallRecorderPro.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package CallRecorderPro.ipa for TrollStore
+        run: |
+          mkdir -p build/Payload
+          cp -r "build/CallRecorderPro.xcarchive/Products/Applications/CallRecorderPro.app" build/Payload/
+          cd build
+          zip -r -9 CallRecorderPro.ipa Payload
+          ls -lh CallRecorderPro.ipa
+
+      - name: Upload CallRecorderPro.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CallRecorderPro-TrollStore-IPA
+          path: build/CallRecorderPro.ipa
+
+      - name: Run Unit Tests (iOS Simulator)
+        run: |
+          xcodebuild test \
+            -project CallRecorderPro.xcodeproj \
+            -scheme CallRecorderPro \
+            -destination "platform=iOS Simulator,name=iPhone 16" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Create Release (if requested)
+        if: github.event_name == 'workflow_dispatch' && inputs.create_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: CallRecorderPro v1.0.${{ github.run_number }} (TrollStore)
+          body: |
+            Bản build tự động **Call Recorder Pro** dành cho iOS cài đặt qua **TrollStore** (không cần chứng chỉ ký trả phí, không cần tài khoản Apple Developer).
+          files: build/CallRecorderPro.ipa
+          draft: false
+          prerelease: false
